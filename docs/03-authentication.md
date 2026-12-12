@@ -96,6 +96,10 @@ sai, để kẻ tấn công không dò được gì.
 tiên và tải lại khi gặp `kid` lạ (có khoảng chờ ngắn để tránh gọi dồn dập).
 Vì vậy bình thường việc verify không tốn lời gọi mạng nào.
 
+Nếu cấu hình `JWT_PUBLIC_KEY`, gateway dùng khóa công khai này khi JWKS không
+truy cập được và thử lại JWKS sau 30 giây. Các service backend cũng cần cấu
+hình cùng khóa công khai để xác thực request trong lúc Identity ngừng hoạt động.
+
 ### Vì sao phải kiểm tra `iss` và `aud`?
 
 - **Issuer** chứng minh token do *chính* Identity của mình phát hành.
@@ -181,7 +185,7 @@ Claim bắt buộc trong access token: `sub`, `role`, `status`. Thiếu một tr
 |---|---|
 | Path cần token mà không có header `Authorization`, hoặc không theo dạng `Bearer ...` | `401 UNAUTHORIZED` |
 | Token hết hạn, bị sửa, sai `iss`/`aud`, `kid` lạ, thiếu claim | `401 UNAUTHORIZED` |
-| Không tải được JWKS (Identity sập, chưa đặt `JWKS_URL`) | `503 AUTH_UNAVAILABLE`; path public vẫn chạy |
+| Không tải được JWKS và không có `JWT_PUBLIC_KEY` khả dụng | `503 AUTH_UNAVAILABLE`; path public vẫn chạy |
 
 `503 AUTH_UNAVAILABLE` cố ý **khác** `401`: token của client có thể vẫn còn tốt,
 nên client không được logout hay refresh khi gặp mã này, chỉ cần thử lại sau.

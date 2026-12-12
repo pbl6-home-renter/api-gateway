@@ -39,7 +39,7 @@ Gateway chỉ lo các mối quan tâm xuyên suốt ở tầng transport: chọn
 ## Tính năng nổi bật
 
 - **Định tuyến theo prefix dài nhất** — so khớp trọn từng đoạn path (`/api/v1/me` không khớp `/api/v1/members`); `/me/buildings` thắng `/me`. Path được chuyển tiếp **nguyên vẹn**, gateway chỉ chọn host.
-- **Xác thực JWT RS256 qua JWKS** — dùng `jose`, kiểm tra `iss`/`aud`, chỉ chấp nhận `RS256`, clock tolerance 5 giây, cache JWKS 5 phút; tự nhận `kid` mới khi Identity xoay key. Token hỏng → `401`; không tải được JWKS → `503 AUTH_UNAVAILABLE` (không làm client bị đăng xuất).
+- **Xác thực JWT RS256 qua JWKS** — dùng `jose`, kiểm tra `iss`/`aud`, chỉ chấp nhận `RS256`, clock tolerance 5 giây, cache JWKS 12 giờ; tự nhận `kid` mới khi Identity xoay key. Khi JWKS không truy cập được, dùng `JWT_PUBLIC_KEY` nếu đã cấu hình và thử lại JWKS sau 30 giây. Token hỏng → `401`; không có khóa khả dụng → `503 AUTH_UNAVAILABLE` (không làm client bị đăng xuất).
 - **Danh sách route public** (`PUBLIC_RULES`) cho đăng ký/đăng nhập, refresh, JWKS, duyệt phòng khi chưa đăng nhập, webhook thanh toán, health/Swagger của từng service.
 - **Chống giả mạo header** — xoá mọi `x-user-*`, `x-service-token` do client gửi và các header hop-by-hop (RFC 7230 §6.1) trước khi chuyển tiếp.
 - **Correlation ID** — tái sử dụng `x-correlation-id` của client (≤ 128 ký tự) hoặc sinh UUID mới; có mặt trên mọi response, kể cả `401/404/429/503`.
@@ -115,7 +115,8 @@ Mọi cấu hình được [`GatewayConfigService`](src/config/gateway-config.se
 | `TENANCY_SERVICE_URL` | Có* | `http://localhost:3002` | Base URL Tenancy |
 | `PAYMENT_SERVICE_URL` | Không | `http://localhost:3003` | Base URL Payment (chưa triển khai → để trống) |
 | `COMMUNITY_SERVICE_URL` | Không | `http://localhost:3004` | Base URL Community (chưa triển khai → để trống) |
-| `JWKS_URL` | Có | `http://localhost:3001/api/v1/.well-known/jwks.json` | JWKS của Identity. Để trống → request có token tới route bảo vệ trả `503 AUTH_UNAVAILABLE` |
+| `JWKS_URL` | Không | `http://localhost:3001/api/v1/.well-known/jwks.json` | JWKS của Identity; cần `JWKS_URL` hoặc `JWT_PUBLIC_KEY` để xác thực |
+| `JWT_PUBLIC_KEY` | Khuyến nghị | PEM với `\n` literal | Khóa công khai của Identity để xác thực khi JWKS không truy cập được |
 | `JWT_ISSUER` | Không | `rentify-identity` | Phải trùng `JWT_ISSUER` của Identity |
 | `JWT_AUDIENCE` | Không | `rentify-api` | Phải trùng `JWT_AUDIENCE` của Identity |
 | `PROXY_TIMEOUT_MS` | Không | `10000` | Timeout khi gọi upstream |
@@ -265,7 +266,7 @@ Tóm tắt (chi tiết và checklist đầy đủ ở [docs/02-routing.md](docs/
 | `401` | `UNAUTHORIZED` | Thiếu hoặc sai token trên route cần bảo vệ |
 | `404` | `ROUTE_NOT_FOUND` | Không có prefix khớp, hoặc URL service chưa được cấu hình |
 | `429` | `RATE_LIMITED` | Vượt giới hạn (kèm `Retry-After`) |
-| `503` | `AUTH_UNAVAILABLE` | Không tải được JWKS / thiếu `JWKS_URL` |
+| `503` | `AUTH_UNAVAILABLE` | Không tải được JWKS và không có khóa công khai cục bộ khả dụng |
 | `503` | `UPSTREAM_UNAVAILABLE` | Backend từ chối kết nối (`ECONNREFUSED`) |
 | `504` | `UPSTREAM_TIMEOUT` | Timeout, đứt kết nối, lỗi DNS |
 

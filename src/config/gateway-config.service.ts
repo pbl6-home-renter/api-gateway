@@ -6,6 +6,7 @@ import { GatewayService, SERVICE_URL_ENV_VAR } from '../constants/gateway-servic
 export class GatewayConfigService {
   readonly port: number;
   readonly jwksUrl: string | undefined;
+  readonly jwtPublicKey: string | undefined;
   readonly jwtIssuer: string;
   readonly jwtAudience: string;
   readonly proxyTimeoutMs: number;
@@ -20,6 +21,7 @@ export class GatewayConfigService {
   constructor() {
     this.port = this.readInt('PORT', 3000);
     this.jwksUrl = process.env.JWKS_URL;
+    this.jwtPublicKey = process.env.JWT_PUBLIC_KEY?.replaceAll('\\n', '\n');
     this.jwtIssuer = process.env.JWT_ISSUER ?? 'rentify-identity';
     this.jwtAudience = process.env.JWT_AUDIENCE ?? 'rentify-api';
     this.proxyTimeoutMs = this.readInt('PROXY_TIMEOUT_MS', 10000);

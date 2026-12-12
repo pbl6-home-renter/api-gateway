@@ -4,6 +4,7 @@ import {
   customFetch,
   jwtVerify,
   createRemoteJWKSet,
+  importSPKI,
   type FetchImplementation,
   type JWTVerifyGetKey,
   type JWTPayload,
@@ -30,7 +31,8 @@ const INVALID_TOKEN_ERROR_CODES = new Set([
   'ERR_JOSE_NOT_SUPPORTED',
 ]);
 
-const JWKS_CACHE_MAX_AGE_MS = 5 * 60 * 1000;
+const JWKS_CACHE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+const OFFLINE_RETRY_MS = 30 * 1000;
 const CLOCK_TOLERANCE_SECONDS = 5;
 
 /**
@@ -76,18 +78,23 @@ type VerifyOutcome =
 @Injectable()
 export class JwtAuthMiddleware implements NestMiddleware {
   private readonly logger = new Logger(JwtAuthMiddleware.name);
-  private readonly jwks: JWTVerifyGetKey | undefined;
+  private readonly remoteKey: JWTVerifyGetKey | undefined;
+  private readonly localKey: JWTVerifyGetKey | undefined;
+  private fallbackActive = false;
+  private offlineUntil = 0;
 
   constructor(
     private readonly config: GatewayConfigService,
     private readonly routeTable: RouteTableService,
   ) {
-    this.jwks = config.jwksUrl
+    this.remoteKey = config.jwksUrl
       ? createRemoteJWKSet(new URL(config.jwksUrl), {
           cacheMaxAge: JWKS_CACHE_MAX_AGE_MS,
           [customFetch]: fetchIdentityJwks,
         })
       : undefined;
+    const key = config.jwtPublicKey ? importSPKI(config.jwtPublicKey, 'RS256') : undefined;
+    this.localKey = key ? () => key : undefined;
   }
 
   async use(request: AuthenticatedRequest, response: Response, next: NextFunction): Promise<void> {
@@ -124,15 +131,10 @@ export class JwtAuthMiddleware implements NestMiddleware {
   }
 
   private async verify(token: string): Promise<VerifyOutcome> {
-    if (!this.jwks) return { kind: 'unavailable' };
+    if (!this.remoteKey && !this.localKey) return { kind: 'unavailable' };
 
     try {
-      const { payload } = await jwtVerify(token, this.jwks, {
-        issuer: this.config.jwtIssuer,
-        audience: this.config.jwtAudience,
-        algorithms: ['RS256'],
-        clockTolerance: CLOCK_TOLERANCE_SECONDS,
-      });
+      const payload = await this.verifyToken(token);
       const { sub, role, status } = payload as Partial<UserClaims>;
       if (!sub || typeof role !== 'string' || typeof status !== 'string') {
         return { kind: 'invalid' };
@@ -143,6 +145,39 @@ export class JwtAuthMiddleware implements NestMiddleware {
       if (code && INVALID_TOKEN_ERROR_CODES.has(code)) return { kind: 'invalid' };
       this.logger.error(`Cannot load JWKS from ${this.config.jwksUrl}: ${String(error)}`);
       return { kind: 'unavailable' };
+    }
+  }
+
+  private async verifyToken(token: string): Promise<JWTPayload> {
+    const options = {
+      issuer: this.config.jwtIssuer,
+      audience: this.config.jwtAudience,
+      algorithms: ['RS256'],
+      clockTolerance: CLOCK_TOLERANCE_SECONDS,
+    };
+
+    if (this.localKey && Date.now() < this.offlineUntil) {
+      const { payload } = await jwtVerify(token, this.localKey, options);
+      return payload;
+    }
+
+    try {
+      const { payload } = await jwtVerify(token, this.remoteKey ?? this.localKey!, options);
+      this.fallbackActive = false;
+      this.offlineUntil = 0;
+      return payload;
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (!this.remoteKey || !this.localKey || (code && INVALID_TOKEN_ERROR_CODES.has(code))) {
+        throw error;
+      }
+      if (!this.fallbackActive) {
+        this.logger.warn('JWKS unavailable; verifying with JWT_PUBLIC_KEY');
+        this.fallbackActive = true;
+      }
+      this.offlineUntil = Date.now() + OFFLINE_RETRY_MS;
+      const { payload } = await jwtVerify(token, this.localKey, options);
+      return payload;
     }
   }
 }
