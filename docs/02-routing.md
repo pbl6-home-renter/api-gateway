@@ -8,6 +8,7 @@ Câu trả lời nằm trong một **bảng route** gồm các prefix:
 ```
 /api/v1/auth       → Identity
 /api/v1/rooms      → Tenancy
+/api/v1/statistics → Tenancy (landlord revenue statistics)
 /api/v1/payments   → Payment
 ...
 ```

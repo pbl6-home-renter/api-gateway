@@ -44,6 +44,7 @@ const ROUTE_PREFIXES: Readonly<Record<GatewayService, readonly string[]>> = {
     '/roommate-profiles',
     '/match-requests',
     '/dashboard',
+    '/statistics',
     '/me/buildings',
     '/me/rooms',
     '/me/room-hub',
